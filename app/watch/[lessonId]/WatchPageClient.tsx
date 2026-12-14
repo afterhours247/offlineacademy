@@ -114,6 +114,7 @@ const lessonTypeIcons: Record<string, React.ReactNode> = {
 function saveProgressFn(lessonId: string, courseId: string, moduleId: string, position: number) {
   return fetch('/api/progress', {
     method: 'POST',
+    keepalive: true, // still sent when the save is flushed as the page unloads
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ lessonId, courseId, moduleId, position, completed: false })
   })

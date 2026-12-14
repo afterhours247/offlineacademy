@@ -26,6 +26,9 @@ interface VideoPlayerProps {
   seekRequest?: { time: number; nonce: number } | null
 }
 
+const SEEK_SAVE_DELAY_MS = 500
+const PLAYBACK_SAVE_INTERVAL_MS = 5_000
+
 export function VideoPlayer({
   src,
   poster,
@@ -60,6 +63,14 @@ export function VideoPlayer({
   const settingsMenuRef = useRef<HTMLDivElement>(null)
   const controlsTimeoutRef = useRef<ReturnType<typeof setTimeout>>()
   const progressSaveTimeoutRef = useRef<ReturnType<typeof setTimeout>>()
+  const pendingSaveRef = useRef<number | null>(null)
+  const lastSaveAtRef = useRef(0)
+  const onProgressSaveRef = useRef(onProgressSave)
+  // Updated in an effect, not during render: effect cleanups (the flushes
+  // below) run first, so a lesson switch saves to the lesson being left.
+  useEffect(() => {
+    onProgressSaveRef.current = onProgressSave
+  }, [onProgressSave])
   const hasAutoPlayedRef = useRef(false)
 
   const formatTimeDisplay = (seconds: number) => formatTime(seconds)
@@ -150,12 +161,28 @@ export function VideoPlayer({
     }
   }, [])
 
-  const saveProgress = useCallback((time: number) => {
+  // Seeks and pauses save shortly after the last change. Playback saves are
+  // throttled instead (handleTimeUpdate): timeupdate fires several times a
+  // second, so a debounce there was reset before it could ever fire, and
+  // progress was only saved on pause.
+  const commitSave = useCallback((time: number) => {
     if (progressSaveTimeoutRef.current) clearTimeout(progressSaveTimeoutRef.current)
-    progressSaveTimeoutRef.current = setTimeout(() => {
-      onProgressSave?.(time)
-    }, 500)
-  }, [onProgressSave])
+    progressSaveTimeoutRef.current = undefined
+    pendingSaveRef.current = null
+    lastSaveAtRef.current = Date.now()
+    onProgressSaveRef.current?.(time)
+  }, [])
+
+  const saveProgress = useCallback((time: number) => {
+    pendingSaveRef.current = time
+    if (progressSaveTimeoutRef.current) clearTimeout(progressSaveTimeoutRef.current)
+    progressSaveTimeoutRef.current = setTimeout(() => commitSave(time), SEEK_SAVE_DELAY_MS)
+  }, [commitSave])
+
+  // Save a pending position right away (leaving the page, hiding the tab, unmount).
+  const flushProgress = useCallback(() => {
+    if (pendingSaveRef.current !== null) commitSave(pendingSaveRef.current)
+  }, [commitSave])
 
   const seekToPercent = (percent: number) => {
     if (videoRef.current && duration > 0) {
@@ -309,7 +336,9 @@ export function VideoPlayer({
       const time = videoRef.current.currentTime
       setCurrentTime(time)
       onTimeUpdate?.(time)
-      saveProgress(time)
+      if (videoRef.current.paused) return
+      pendingSaveRef.current = time
+      if (Date.now() - lastSaveAtRef.current >= PLAYBACK_SAVE_INTERVAL_MS) commitSave(time)
     }
   }
 
@@ -378,11 +407,28 @@ export function VideoPlayer({
   }, [seekRequest?.nonce, saveProgress])
 
   useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState === 'hidden') flushProgress()
+    }
+    window.addEventListener('pagehide', flushProgress)
+    document.addEventListener('visibilitychange', handleVisibility)
+    return () => {
+      window.removeEventListener('pagehide', flushProgress)
+      document.removeEventListener('visibilitychange', handleVisibility)
+    }
+  }, [flushProgress])
+
+  // Switching lessons changes src: save where the previous one was left.
+  useEffect(() => {
+    return () => flushProgress()
+  }, [src, flushProgress])
+
+  useEffect(() => {
     return () => {
       if (controlsTimeoutRef.current) clearTimeout(controlsTimeoutRef.current)
-      if (progressSaveTimeoutRef.current) clearTimeout(progressSaveTimeoutRef.current)
+      flushProgress()
     }
-  }, [])
+  }, [flushProgress])
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
