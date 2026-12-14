@@ -1,7 +1,7 @@
 // OfflineAcademy Service Worker v4 — Offline support without stale Next.js dev chunks
 // Logs to console so you can verify it's controlling the page
 
-const CACHE = "oa-v6"
+const CACHE = "oa-v7"
 const ASSETS = [
   '/',
   '/site.webmanifest',
@@ -26,6 +26,11 @@ self.addEventListener('activate', e => {
 })
 
 self.addEventListener('fetch', e => {
+  // Only GETs can be cached. A POST (scan, progress) went through networkFirst,
+  // whose cache.put threw after the server had answered, so the page got an
+  // empty 504 instead of the real response. Leave non-GETs to the browser.
+  if (e.request.method !== 'GET') return
+
   const url = new URL(e.request.url)
   console.log('[SW] Fetch:', url.pathname)
 
