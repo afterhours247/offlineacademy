@@ -182,7 +182,10 @@ function NonVideoContent({ lesson }: { lesson: { type: string; filePath: string;
             src={'/api/files/' + lesson.filePath}
             className="w-full h-[60vh] rounded border"
             title={lesson.title}
-            sandbox="allow-scripts allow-same-origin"
+            // HTML lessons come from downloaded courses: run them in an opaque
+            // origin so their scripts can't call this app's API as the viewer.
+            // allow-scripts with allow-same-origin would cancel the sandbox.
+            sandbox={lesson.type === 'HTML' ? 'allow-scripts allow-popups' : 'allow-scripts allow-same-origin'}
           />
         )}
         {lesson.type === 'IMAGE' && (

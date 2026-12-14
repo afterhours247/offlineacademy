@@ -81,6 +81,13 @@ export async function GET(
     }
     const contentType = mimeTypes[actualExt || ''] || 'application/octet-stream'
 
+    // Course HTML is third-party content served from this app's origin. Sandbox
+    // it (opaque origin, no same-origin API access) wherever it is opened: in
+    // the lesson iframe or directly in a tab.
+    const sandboxHeaders: Record<string, string> = contentType.startsWith('text/html')
+      ? { 'Content-Security-Policy': 'sandbox allow-scripts allow-popups' }
+      : {}
+
     // Browsers expect WebVTT for <track>. Serve .srt subtitles as converted WebVTT.
     if (actualExt === 'srt') {
       const srtContent = await readFile(actualPath, 'utf8')
@@ -128,6 +135,7 @@ export async function GET(
           'Cache-Control': 'public, max-age=31536000, immutable',
           'Content-Disposition': `${contentDisposition}; filename="${actualPath.split('/').pop()}"`,
           'X-Content-Type-Options': 'nosniff',
+          ...sandboxHeaders,
         },
       })
     }
@@ -149,6 +157,7 @@ export async function GET(
         'Cache-Control': 'public, max-age=31536000, immutable',
         'Content-Disposition': `${contentDisposition}; filename="${actualPath.split('/').pop()}"`,
         'X-Content-Type-Options': 'nosniff',
+        ...sandboxHeaders,
       },
     })
   } catch (error) {
