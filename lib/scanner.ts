@@ -344,6 +344,9 @@ async function scanCourses(options: ScanOptions = {}): Promise<ScanResult> {
 
     const courseDirs = await readdir(coursesRoot, { withFileTypes: true })
     let courses = courseDirs.filter(d => d.isDirectory() && !d.name.startsWith('.') && !hiddenCourseSlugs.has(slugify(d.name)))
+    // Every course folder on disk, before the video filter below: a folder that
+    // is still there but has no video (yet, or too deep) is not a deleted course.
+    const onDiskSlugs = new Set(courses.map((c) => slugify(c.name)))
 
     // Strict: ignore folders that don't contain any video files
     const strictCourses: typeof courses = []
@@ -449,14 +452,34 @@ async function scanCourses(options: ScanOptions = {}): Promise<ScanResult> {
       }
     }
 
-    const foundSlugs = new Set(courses.map((c) => slugify(c.name)))
-    const staleCourses = existingCourses.filter((c) => !c.hidden && !foundSlugs.has(c.slug))
-    if (staleCourses.length > 0) {
+    // Courses whose folder is gone. Deleting a course cascades to its progress,
+    // bookmarks and quiz attempts, so be conservative:
+    //  - an empty courses root (an unmounted share, a NAS that is down) deletes nothing;
+    //  - a course with any learner history is kept and reported instead.
+    const staleCourses = existingCourses.filter((c) => !c.hidden && !onDiskSlugs.has(c.slug))
+    if (staleCourses.length > 0 && onDiskSlugs.size === 0) {
+      result.errors.push(
+        `Courses root ${coursesRoot} has no course folders; kept all ${staleCourses.length} existing courses. Is the share mounted?`
+      )
+    } else if (staleCourses.length > 0) {
       const staleIds = staleCourses.map((c) => c.id)
-      await prisma.course.deleteMany({
-        where: { id: { in: staleIds } },
-      })
-      result.coursesDeleted = staleCourses.length
+      const [withProgress, withBookmarks] = await Promise.all([
+        prisma.progress.findMany({ where: { courseId: { in: staleIds } }, select: { courseId: true }, distinct: ['courseId'] }),
+        prisma.bookmark.findMany({ where: { courseId: { in: staleIds } }, select: { courseId: true }, distinct: ['courseId'] }),
+      ])
+      const keepIds = new Set([...withProgress, ...withBookmarks].map((r) => r.courseId))
+      for (const c of staleCourses) {
+        if (keepIds.has(c.id)) {
+          result.errors.push(`Course folder missing, kept because it has progress or bookmarks: ${c.name} (use "Delete from library" to hide it)`)
+        }
+      }
+      const deleteIds = staleIds.filter((id) => !keepIds.has(id))
+      if (deleteIds.length > 0) {
+        await prisma.course.deleteMany({
+          where: { id: { in: deleteIds } },
+        })
+      }
+      result.coursesDeleted = deleteIds.length
     }
 
   } catch (error) {
