@@ -2,16 +2,13 @@ import { NextRequest, NextResponse } from 'next/server'
 import { rm } from 'fs/promises'
 import { resolve, sep } from 'path'
 import { prisma } from '@/lib/prisma'
+import { getCoursesRootPath } from '@/lib/courses-root'
 import { z } from 'zod'
 
 const renameSchema = z.object({ displayName: z.string().trim().min(1).max(200) })
 const tagSchema = z.object({ tagId: z.string().min(1) })
 const favoriteSchema = z.object({ favorited: z.boolean() })
 
-async function getCoursesRootPath() {
-  const setting = await prisma.setting.findUnique({ where: { key: 'coursesRoot' } })
-  return setting?.value || './My_Courses'
-}
 
 async function findCourse(slug: string, includeHidden = false) {
   return prisma.course.findFirst({

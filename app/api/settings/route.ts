@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { z } from 'zod'
+import { DEFAULT_COURSES_ROOT, getPinnedCoursesRoot, isPinnedCoursesRoot } from '@/lib/courses-root'
 
 const SETTINGS_KEYS = ['coursesRoot', 'autoFetchQuizzes', 'quizApiSource', 'quizApiKey'] as const
 const SETTINGS_KEYS_ARRAY: string[] = [...SETTINGS_KEYS]
@@ -28,9 +29,12 @@ export async function GET() {
       settingsMap[s.key] = s.value
     }
 
-    // Default coursesRoot if not set
-    if (!settingsMap.coursesRoot) {
-      settingsMap.coursesRoot = './My_Courses'
+    // COURSES_ROOT in the environment overrides the stored value and locks it.
+    const pinnedRoot = getPinnedCoursesRoot()
+    if (pinnedRoot) {
+      settingsMap.coursesRoot = pinnedRoot
+    } else if (!settingsMap.coursesRoot) {
+      settingsMap.coursesRoot = DEFAULT_COURSES_ROOT
     }
 
     if (!settingsMap.autoFetchQuizzes) {
@@ -45,11 +49,23 @@ export async function GET() {
     settingsMap.quizApiKey = settingsMap.quizApiKey || ''
     console.log('[DEBUG] Settings response:', JSON.stringify(settingsMap))
 
-    return NextResponse.json(settingsMap)
+    return NextResponse.json({ ...settingsMap, coursesRootLocked: pinnedRoot !== null })
   } catch (error) {
     console.error('Settings fetch error:', error)
     return NextResponse.json({ error: 'Failed to fetch settings' }, { status: 500 })
   }
+}
+
+const COURSES_ROOT_LOCKED_ERROR =
+  'The courses directory is set by the COURSES_ROOT environment variable and cannot be changed here.'
+
+/**
+ * With COURSES_ROOT pinned, a write that names a different root is refused,
+ * and one that repeats the pinned root is dropped rather than stored.
+ */
+function rootChangeRejected(value: unknown): boolean {
+  if (getPinnedCoursesRoot() === null) return false
+  return !(typeof value === 'string' && isPinnedCoursesRoot(value))
 }
 
 export async function POST(request: Request) {
@@ -59,6 +75,12 @@ export async function POST(request: Request) {
     const singleParsed = singleSettingSchema.safeParse(body)
     if (singleParsed.success) {
       const { key, value } = singleParsed.data
+      if (key === 'coursesRoot' && getPinnedCoursesRoot() !== null) {
+        if (rootChangeRejected(value)) {
+          return NextResponse.json({ error: COURSES_ROOT_LOCKED_ERROR }, { status: 403 })
+        }
+        return NextResponse.json({ success: true, setting: null })
+      }
       const normalizedValue = typeof value === 'boolean' ? String(value) : value
 
       const setting = await prisma.setting.upsert({
@@ -76,6 +98,13 @@ export async function POST(request: Request) {
         { error: 'Invalid request', details: bulkParsed.error.flatten() },
         { status: 400 }
       )
+    }
+
+    if (bulkParsed.data.coursesRoot !== undefined && getPinnedCoursesRoot() !== null) {
+      if (rootChangeRejected(bulkParsed.data.coursesRoot)) {
+        return NextResponse.json({ error: COURSES_ROOT_LOCKED_ERROR }, { status: 403 })
+      }
+      delete bulkParsed.data.coursesRoot
     }
 
     const entries = Object.entries(bulkParsed.data).filter(([, value]) => value !== undefined)

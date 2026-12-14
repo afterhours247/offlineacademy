@@ -19,6 +19,7 @@ function parseBoolean(value: string | null | undefined) {
 
 export default function SettingsPage() {
   const [coursesRoot, setCoursesRoot] = useState(DEFAULT_COURSES_ROOT)
+  const [coursesRootLocked, setCoursesRootLocked] = useState(false)
   const [autoFetchQuizzes, setAutoFetchQuizzes] = useState(false)
   const [quizApiSource, setQuizApiSource] = useState(DEFAULT_QUIZ_API_SOURCE)
   const [quizApiKey, setQuizApiKey] = useState('')
@@ -33,6 +34,7 @@ export default function SettingsPage() {
       if (res.ok) {
         const data = await res.json()
         setCoursesRoot(data.coursesRoot || DEFAULT_COURSES_ROOT)
+        setCoursesRootLocked(data.coursesRootLocked === true)
         setAutoFetchQuizzes(parseBoolean(data.autoFetchQuizzes))
         setQuizApiSource(data.quizApiSource || DEFAULT_QUIZ_API_SOURCE)
         setQuizApiKey(data.quizApiKey || '')
@@ -55,7 +57,8 @@ export default function SettingsPage() {
 
     try {
       const saveSettings = {
-        coursesRoot,
+        // A root pinned by COURSES_ROOT is not the page's to save.
+        ...(coursesRootLocked ? {} : { coursesRoot }),
         autoFetchQuizzes: autoFetchQuizzes ? 'true' : 'false',
         quizApiSource,
         quizApiKey,
@@ -73,7 +76,7 @@ export default function SettingsPage() {
       }
 
       setStatus('success')
-      setStatusMessage('Settings saved. Next scan will use the new directory.')
+      setStatusMessage(coursesRootLocked ? 'Settings saved.' : 'Settings saved. Next scan will use the new directory.')
     } catch (error) {
       setStatus('error')
       setStatusMessage(error instanceof Error ? error.message : 'Failed to save settings')
@@ -120,7 +123,8 @@ export default function SettingsPage() {
                     value={coursesRoot}
                     onChange={(e) => setCoursesRoot(e.target.value)}
                     className="flex-1"
-                    disabled={saving}
+                    disabled={saving || coursesRootLocked}
+                    readOnly={coursesRootLocked}
                   />
                   <Button type="submit" disabled={saving} className="gap-2">
                     <Loader2 className="h-4 w-4 animate-spin" style={{ display: saving ? 'block' : 'none' }} />
@@ -128,7 +132,11 @@ export default function SettingsPage() {
                     {saving ? 'Saving...' : 'Save'}
                   </Button>
                 </div>
-                <p className="text-xs text-muted-foreground">Current default: ./My_Courses</p>
+                <p className="text-xs text-muted-foreground">
+                  {coursesRootLocked
+                    ? 'Set by the COURSES_ROOT environment variable. Change it there and restart to use another folder.'
+                    : 'Current default: ./My_Courses'}
+                </p>
               </div>
 
               <div className="border-t pt-6 space-y-6">

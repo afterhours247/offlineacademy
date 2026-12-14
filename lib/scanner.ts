@@ -9,6 +9,7 @@ import { ensureModuleQuizCache, syncQuizLessonFromCache, shouldSkipQuizGeneratio
 import { applyCourseMetadata, isMetadataFileName, readCourseMetadataFile } from '@/lib/course-metadata'
 import { getLocalCourseThumbnailPath, ensurePublicThumbnail } from '@/lib/course-thumbnail-utils'
 import { buildSubtitleTrackMap } from '@/lib/subtitles'
+import { getCoursesRootPath } from '@/lib/courses-root'
 import { writeFile, mkdir } from 'fs/promises'
 import { existsSync } from 'fs'
 
@@ -57,19 +58,11 @@ async function directoryContainsVideo(dirPath: string, depth = 2): Promise<boole
 }
 
 async function getCoursesRoot(): Promise<string> {
-  try {
-    const setting = await prisma.setting.findUnique({
-      where: { key: 'coursesRoot' },
-    })
-    return setting?.value || './My_Courses'
-  } catch {
-    return './My_Courses'
-  }
+  return getCoursesRootPath()
 }
 
-export async function getCoursesRootPath(): Promise<string> {
-  return getCoursesRoot()
-}
+// Re-exported so existing imports from '@/lib/scanner' keep working.
+export { getCoursesRootPath }
 
 /**
  * Download and save course thumbnail locally

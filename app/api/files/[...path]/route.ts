@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { existsSync, statSync, createReadStream } from 'fs'
 import { readFile } from 'fs/promises'
 import { join, resolve } from 'path'
-import { getCoursesRootPath } from '@/lib/scanner'
+import { getCoursesRootPath } from '@/lib/courses-root'
 import { convertSrtToVtt } from '@/lib/subtitles'
 
 export async function GET(

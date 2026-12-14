@@ -48,6 +48,8 @@ ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV PORT=6767
 ENV HOSTNAME=0.0.0.0
+# Pins the course folder; the Settings page can't repoint it (see lib/courses-root.ts).
+ENV COURSES_ROOT=/app/My_Courses
 
 RUN apt-get update \
   && apt-get install -y --no-install-recommends openssl ca-certificates gosu \

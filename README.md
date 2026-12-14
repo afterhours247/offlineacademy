@@ -423,7 +423,7 @@ publishes the matching Docker image tag alongside `latest`. This keeps the publi
 | Variable | Required | Purpose | Example |
 |---|---:|---|---|
 | `DATABASE_URL` | Yes | SQLite database path inside the container | `file:/app/prisma/data/dev.db` |
-| `COURSES_ROOT` | Yes | Course folder path inside the container | `/app/My_Courses` |
+| `COURSES_ROOT` | Yes | Course folder path inside the container. When set, the Settings page shows it read-only and can't change it. | `/app/My_Courses` |
 | `NEXT_PUBLIC_APP_URL` | Recommended | Public app URL used by metadata and links | `http://localhost:6969` |
 | `QUIZAPI_KEY` | Optional | QuizAPI key for quiz generation | `qa_...` |
 
