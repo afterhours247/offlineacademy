@@ -123,6 +123,7 @@ function saveProgressFn(lessonId: string, courseId: string, moduleId: string, po
 function markCompleteFn(lessonId: string, courseId: string, moduleId: string, position: number) {
   return fetch('/api/progress', {
     method: 'POST',
+    keepalive: true, // onEnd navigates to the next lesson right after sending this
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ lessonId, courseId, moduleId, position, completed: true })
   })
