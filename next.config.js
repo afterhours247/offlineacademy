@@ -1,10 +1,10 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: 'standalone',
+  // The app never uses next/image. Turning the optimizer off removes the
+  // /_next/image endpoint, the target of several advisories with no 14.x fix.
   images: {
-    remotePatterns: [],
-    dangerouslyAllowSVG: true,
-    contentSecurityPolicy: "default-src 'self'; script-src 'none'; sandbox;",
+    unoptimized: true,
   },
   // /thumbnails/* is served by app/api/thumbnails at request time, so thumbnails
   // the scanner writes while the app runs show without a restart. beforeFiles
