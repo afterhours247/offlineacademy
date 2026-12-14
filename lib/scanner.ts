@@ -3,7 +3,6 @@ import { readdir, stat } from 'fs/promises'
 import { join, relative, extname, basename, dirname } from 'path'
 import { getMimeType, getLessonType, slugify } from '@/lib/utils'
 import { getVideoDuration, generateVideoThumbnail, checkVideoTools } from '@/lib/video-utils'
-import { getCourseThumbnail } from '@/lib/thumbnail-index'
 import { getLocalThumbnailUrl } from '@/lib/thumbnail-index-server'
 import { ensureModuleQuizCache, syncQuizLessonFromCache, shouldSkipQuizGeneration } from '@/lib/quiz'
 import { applyCourseMetadata, isMetadataFileName, readCourseMetadataFile } from '@/lib/course-metadata'
@@ -64,67 +63,6 @@ async function getCoursesRoot(): Promise<string> {
 // Re-exported so existing imports from '@/lib/scanner' keep working.
 export { getCoursesRootPath }
 
-/**
- * Download and save course thumbnail locally
- */
-async function downloadCourseThumbnail(courseName: string, courseSlug: string): Promise<string | null> {
-  try {
-    const thumbnailUrl = getCourseThumbnail(courseName, courseSlug)
-    if (!thumbnailUrl) return null
-
-    const thumbDir = join(process.cwd(), 'public', 'thumbnails', 'courses')
-    if (!existsSync(thumbDir)) {
-      await mkdir(thumbDir, { recursive: true })
-    }
-
-    const response = await fetch(thumbnailUrl)
-    if (!response.ok) return null
-
-    const buffer = await response.arrayBuffer()
-
-    // Determine extension from Content-Type header (more reliable than URL)
-    const contentType = response.headers.get('content-type') || ''
-    let primaryExt = '.png'
-    if (contentType.includes('svg')) primaryExt = '.svg'
-    else if (contentType.includes('jpeg') || contentType.includes('jpg')) primaryExt = '.jpg'
-    else if (contentType.includes('png')) primaryExt = '.png'
-    else if (contentType.includes('gif')) primaryExt = '.gif'
-    else if (contentType.includes('webp')) primaryExt = '.webp'
-
-    // Fallback to URL-based detection
-    if (primaryExt === '.png' && thumbnailUrl.includes('.svg')) primaryExt = '.svg'
-
-    // Save both .svg and .png versions to prevent 404s
-    const extensionsToSave = primaryExt === '.svg' ? ['.svg', '.png'] : ['.png', '.svg']
-    
-    let returnedPath = ''
-    
-    for (const ext of extensionsToSave) {
-      const filename = `${courseSlug}-thumb${ext}`
-      const filepath = join(thumbDir, filename)
-      
-      // For the secondary format, convert if needed
-      if (ext !== primaryExt) {
-        // We already have the buffer, just save with different extension
-        await writeFile(filepath, Buffer.from(buffer))
-      } else {
-        await writeFile(filepath, Buffer.from(buffer))
-      }
-      
-      if (!returnedPath) {
-        returnedPath = `/thumbnails/courses/${filename}`
-      }
-      
-      console.log(`Downloaded thumbnail for ${courseName} (${ext})`)
-    }
-    
-    return returnedPath
-  } catch (error) {
-    console.warn(`Failed to download thumbnail for ${courseName}:`, error)
-    return null
-  }
-}
-
 interface ScanResult {
   coursesCreated: number
   coursesUpdated: number
@@ -134,102 +72,6 @@ interface ScanResult {
   lessonsCreated: number
   lessonsUpdated: number
   errors: string[]
-}
-
-interface CourseMetadata {
-  title: string
-  description?: string
-  thumbnail?: string
-  icon?: string
-  tags: string[]
-  metadata: Record<string, any>
-}
-
-const COURSE_METADATA_MAPPINGS: Record<string, CourseMetadata> = {
-  'hashicorp': {
-    title: 'HashiCorp Certified',
-    description: 'Official HashiCorp certification courses for Terraform, Vault, Consul, and Nomad',
-    tags: ['hashicorp', 'terraform', 'vault', 'consul', 'nomad', 'certification'],
-    metadata: { vendor: 'HashiCorp', certifications: ['Terraform Associate', 'Vault Associate', 'Consul Associate'] },
-  },
-  'terraform': {
-    title: 'Terraform',
-    description: 'Infrastructure as Code with Terraform - from basics to advanced patterns',
-    tags: ['iac', 'terraform', 'hashicorp', 'cloud', 'devops'],
-    metadata: { provider: 'HashiCorp', registry: 'registry.terraform.io' },
-  },
-  'jenkins': {
-    title: 'Jenkins CI/CD',
-    description: 'Complete Jenkins pipeline automation - from basics to advanced declarative pipelines',
-    tags: ['ci/cd', 'jenkins', 'automation', 'pipeline', 'devops'],
-    metadata: { url: 'https://www.jenkins.io', plugins: ['Pipeline', 'Blue Ocean', 'GitHub Integration'] },
-  },
-  'kubernetes': {
-    title: 'Kubernetes',
-    description: 'Container orchestration with Kubernetes - fundamentals to advanced operations',
-    tags: ['k8s', 'kubernetes', 'containers', 'orchestration', 'cloud-native'],
-    metadata: { versions: ['1.28', '1.29', '1.30'], cni: ['Calico', 'Cilium', 'Flannel'] },
-  },
-  'docker': {
-    title: 'Docker & Containers',
-    description: 'Container fundamentals - Docker, Podman, Buildah, and container best practices',
-    tags: ['docker', 'containers', 'podman', 'containerd', 'buildah'],
-    metadata: { registry: 'Docker Hub', runtimes: ['containerd', 'cri-o', 'runc'] },
-  },
-  'ansible': {
-    title: 'Ansible Automation',
-    description: 'Infrastructure automation with Ansible - playbooks, roles, collections, and AWX',
-    tags: ['ansible', 'automation', 'configuration-management', 'redhat'],
-    metadata: { galaxy: 'galaxy.ansible.com', collections: ['community.general', 'community.docker', 'kubernetes.core'] },
-  },
-  'prometheus': {
-    title: 'Prometheus & Grafana',
-    description: 'Monitoring and observability with Prometheus, Grafana, Alertmanager, and Loki',
-    tags: ['monitoring', 'prometheus', 'grafana', 'observability', 'alerting'],
-    metadata: { stack: ['Prometheus', 'Grafana', 'Alertmanager', 'Loki', 'Tempo'] },
-  },
-  'github-actions': {
-    title: 'GitHub Actions CI/CD',
-    description: 'CI/CD pipelines with GitHub Actions - workflows, reusable actions, and self-hosted runners',
-    tags: ['github', 'actions', 'ci/cd', 'workflows', 'automation'],
-    metadata: { marketplace: 'GitHub Marketplace', runners: ['ubuntu-latest', 'windows-latest', 'macos-latest', 'self-hosted'] },
-  },
-  'linux': {
-    title: 'Linux System Administration',
-    description: 'Linux fundamentals - shell scripting, systemd, networking, security, and performance tuning',
-    tags: ['linux', 'shell', 'bash', 'systemd', 'networking', 'security'],
-    metadata: { distros: ['Ubuntu', 'Debian', 'RHEL', 'Fedora', 'Arch'], shells: ['bash', 'zsh', 'fish'] },
-  },
-  'python': {
-    title: 'Python Programming',
-    description: 'Python programming - from basics to advanced async, testing, and packaging',
-    tags: ['python', 'programming', 'async', 'testing', 'packaging'],
-    metadata: { versions: ['3.10', '3.11', '3.12'], frameworks: ['FastAPI', 'Django', 'Flask', 'Pydantic'] },
-  },
-  'go': {
-    title: 'Go Programming',
-    description: 'Go programming - concurrency, microservices, CLI tools, and performance',
-    tags: ['go', 'golang', 'concurrency', 'microservices', 'cli'],
-    metadata: { versions: ['1.21', '1.22'], tools: ['go modules', 'golangci-lint', 'delve'] },
-  },
-  'aws': {
-    title: 'Amazon Web Services',
-    description: 'AWS cloud services - compute, storage, networking, serverless, and security',
-    tags: ['aws', 'cloud', 'serverless', 'infrastructure', 'devops'],
-    metadata: { regions: ['us-east-1', 'us-west-2', 'eu-west-1'], certifications: ['Solutions Architect', 'Developer', 'SysOps'] },
-  },
-  'azure': {
-    title: 'Microsoft Azure',
-    description: 'Azure cloud platform - compute, storage, networking, DevOps, and AI services',
-    tags: ['azure', 'cloud', 'microsoft', 'devops', 'ai'],
-    metadata: { regions: ['East US', 'West Europe', 'Southeast Asia'], certifications: ['AZ-104', 'AZ-204', 'AZ-400'] },
-  },
-  'gcp': {
-    title: 'Google Cloud Platform',
-    description: 'Google Cloud - compute, storage, BigQuery, Kubernetes Engine, and AI/ML',
-    tags: ['gcp', 'google-cloud', 'bigquery', 'kubernetes', 'ai'],
-    metadata: { regions: ['us-central1', 'europe-west1', 'asia-northeast1'], certifications: ['Cloud Architect', 'Data Engineer', 'DevOps Engineer'] },
-  },
 }
 
 interface ScanOptions {
@@ -396,52 +238,25 @@ async function scanCourses(options: ScanOptions = {}): Promise<ScanResult> {
       if (!existingCourse) result.coursesCreated++
       else result.coursesUpdated++
 
-      const courseLowerName = courseDir.name.toLowerCase()
-      let courseMetadata: CourseMetadata | null = null
-      for (const [key, meta] of Object.entries(COURSE_METADATA_MAPPINGS)) {
-        if (courseLowerName.includes(key)) {
-          courseMetadata = meta
-          break
-        }
-      }
-
       const coursePath = join(coursesRoot, courseDir.name)
       const courseJsonMetadata = await readCourseMetadataFile(coursePath)
       if (courseJsonMetadata) {
         await applyCourseMetadata(course.id, courseJsonMetadata.metadata, `course-json:${courseJsonMetadata.fileName}`)
       }
 
-      await scanModules(course.id, coursePath, courseSlug, coursesRoot, result, courseMetadata, maxModulesPerCourse, maxLessonsPerCourse, autoFetchQuizzes, quizApiSource)
+      await scanModules(course.id, coursePath, courseSlug, coursesRoot, result, maxModulesPerCourse, maxLessonsPerCourse, autoFetchQuizzes, quizApiSource)
       
-      // Step 1: Local image scanner - check course folder root for cover/thumbnail images
+      // Cover image: a cover/thumbnail image in the course folder. Titles,
+      // descriptions and tags come only from the folder name and course.json.
       const localThumbPath = await getLocalCourseThumbnailPath(coursePath)
-      let finalThumbnail: string | null = null
       if (localThumbPath) {
-        finalThumbnail = await ensurePublicThumbnail(courseSlug, localThumbPath)
-      }
-      
-      if (courseMetadata) {
-        const existingCourse = existingCourseMap.get(courseSlug)
-        if (!finalThumbnail) {
-          // Only download external thumbnail if no local cover found
-          finalThumbnail = existingCourse?.thumbnail ? null : await downloadCourseThumbnail(courseDir.name, courseSlug)
+        const finalThumbnail = await ensurePublicThumbnail(courseSlug, localThumbPath)
+        if (finalThumbnail) {
+          await prisma.course.update({
+            where: { id: course.id },
+            data: { thumbnail: finalThumbnail },
+          })
         }
-        await applyCourseMetadata(
-          course.id,
-          {
-            displayName: courseMetadata.title,
-            description: courseMetadata.description,
-            thumbnail: finalThumbnail || undefined,
-            tags: courseMetadata.tags,
-          },
-          'scanner-defaults'
-        )
-      } else if (finalThumbnail) {
-        // Course has local cover but no metadata mapping - still save thumbnail
-        await prisma.course.update({
-          where: { id: course.id },
-          data: { thumbnail: finalThumbnail },
-        })
       }
     }
 
@@ -496,7 +311,6 @@ async function scanModules(
   courseSlug: string,
   coursesRoot: string,
   result: ScanResult,
-  courseMetadata: CourseMetadata | null,
   maxModulesPerCourse: number,
   maxLessonsPerCourse: number,
   autoFetchQuizzes: boolean,
