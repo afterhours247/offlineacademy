@@ -4,14 +4,17 @@ set -e
 # Ensure bind-mounted runtime folders exist.
 mkdir -p /app/My_Courses /app/prisma
 
-# If the container starts as root, fix permissions.
+# If the container starts as root, own the app's writable folders: the
+# database, and the thumbnails the scanner writes (often a bind mount too).
+# Both are small, so -R is safe.
+#
+# The course folder is left alone. It used to get `chmod -R 755` on every
+# start, which walks every file (slow on a NAS share) and strips the group and
+# other write bits the app needs for quiz caches and "delete from disk". If
+# the app can't read the courses, fix the permissions on the host.
 if [ "$(id -u)" = "0" ]; then
-  # For the database, we MUST own it to write to it. This folder is small, so -R is safe.
-  chown -R nextjs:nodejs /app/prisma 2>/dev/null || true
-  
-  # For the courses, we just need to make sure the nextjs user can READ and TRAVERSE it.
-  # We avoid chown -R here because doing it on 500GB of videos takes forever on boot.
-  chmod -R 755 /app/My_Courses 2>/dev/null || true
+  mkdir -p /app/public/thumbnails/courses
+  chown -R nextjs:nodejs /app/prisma /app/public/thumbnails 2>/dev/null || true
 fi
 
 # A fresh Docker deployment often bind-mounts an empty SQLite file.
